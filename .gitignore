@@ -1,3 +1,4 @@
 *.png
 *.json
 *.bib
+__pycache__/
