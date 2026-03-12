@@ -357,7 +357,8 @@ def bm25_rank(query, docs, top_k=100, k1=1.5, b=0.75):
             numer = tf[q] * (k1 + 1.0)
             denom = tf[q] + k1 * (1.0 - b + b * dl / avgdl)
             score += idf * (numer / denom)
-        scores.append((work_id, score, work_obj))
+        if score > 0.0:
+            scores.append((work_id, score, work_obj))
 
     scores.sort(key=lambda x: x[1], reverse=True)
     return scores[:top_k]
@@ -476,6 +477,13 @@ def build_citation_graph_from_query(
     edge_seen = set()
 
     seed_data = build_seed_works_from_bib(bib_path)
+    query_seed_data = select_seed_works_by_bm25(
+        query=query,
+        title_top_k=max(1, top_k_each),
+        abstract_top_k=max(1, top_k_each),
+        per_page=max(1, per_page),
+        max_pages=max(1, max_pages),
+    )
 
     work_cache = {}
     frontier = set()
@@ -484,7 +492,15 @@ def build_citation_graph_from_query(
         add_or_update_node_from_work(nodes, w, is_seed=True)
         frontier.add(wid)
 
-    print(f"Bib seeds resolved: {len(frontier)}/{seed_data['entries']} from {bib_path}")
+    for wid, _score, _src, w in query_seed_data["selected"]:
+        work_cache[wid] = w
+        add_or_update_node_from_work(nodes, w, is_seed=True)
+        frontier.add(wid)
+
+    print(
+        f"Seeds loaded: bib={seed_data['resolved']}/{seed_data['entries']} from {bib_path}, "
+        f"query={len(query_seed_data['selected'])}"
+    )
 
     all_seen = set(frontier)
     for hop in range(1, hops + 1):
@@ -586,13 +602,14 @@ def build_citation_graph_from_query(
     return {
         "meta": {
             "query": query,
-            "seed_mode": "bib_local",
+            "seed_mode": "bib_plus_query_bm25",
             "source_bib": bib_path,
             "top_k_each": top_k_each,
             "hop_top_k": hop_top_k,
             "seed_entries": len(seed_ids),
             "bib_entries": seed_data["entries"],
             "resolved_seed_works": seed_data["resolved"],
+            "query_seed_works": len(query_seed_data["selected"]),
             "unresolved_seed_works": len(seed_data["unresolved"]),
             "max_hops": hops,
             "generated_at_unix": int(time.time()),
